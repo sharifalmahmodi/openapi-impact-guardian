@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openapi-impact-guardian"
+version = "1.0.0"
+description = "Consumer-impact-aware OpenAPI contract governance: semantic diff, real-traffic blast radius, time-bounded waivers, migration guides and CI gates"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Sharif Al-Mahmodi" }]
+keywords = ["openapi", "api", "breaking-changes", "contract-testing", "ci", "sarif"]
+dependencies = ["PyYAML>=6"]
+
+[project.scripts]
+openapi-impact-guardian = "openapi_impact_guardian.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

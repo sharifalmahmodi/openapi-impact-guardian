@@ -1,0 +1,63 @@
+name: OpenAPI Impact Guardian
+description: >-
+  Fail a pull request when an OpenAPI change breaks real consumers —
+  semantic diff joined with usage blast radius, waivers and a migration guide.
+branding:
+  icon: shield
+  color: blue
+inputs:
+  old:
+    description: Previous OpenAPI document (e.g. checked out from the base branch)
+    required: true
+  new:
+    description: Proposed OpenAPI document
+    required: true
+  usage:
+    description: Optional JSONL/CSV/HAR/access-log traffic export
+    required: false
+    default: ""
+  consumers:
+    description: Optional consumer manifest YAML/JSON with declared fields
+    required: false
+    default: ""
+  policy:
+    description: Optional policy YAML/JSON with thresholds and waivers
+    required: false
+    default: ""
+  fail-on:
+    description: Severity gate (breaking, risky, never)
+    required: false
+    default: ""
+  sarif:
+    description: Where to write SARIF for GitHub Code Scanning
+    required: false
+    default: openapi-impact-guardian.sarif
+  html:
+    description: Where to write the HTML report
+    required: false
+    default: openapi-impact-guardian-report.html
+  migration:
+    description: Where to write the Markdown migration guide
+    required: false
+    default: api-migration-guide.md
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: pip install --quiet pyyaml
+    - shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}/src
+      run: |
+        args=(audit "${{ inputs.old }}" "${{ inputs.new }}"
+              --html "${{ inputs.html }}" --sarif "${{ inputs.sarif }}"
+              --migration "${{ inputs.migration }}"
+              --json openapi-impact-guardian-report.json)
+        [ -n "${{ inputs.usage }}" ] && args+=(--usage "${{ inputs.usage }}")
+        [ -n "${{ inputs.policy }}" ] && args+=(--policy "${{ inputs.policy }}")
+        [ -n "${{ inputs.consumers }}" ] && args+=(--consumers "${{ inputs.consumers }}")
+        [ -n "${{ inputs.fail-on }}" ] && args+=(--fail-on "${{ inputs.fail-on }}")
+        python -m openapi_impact_guardian "${args[@]}"
