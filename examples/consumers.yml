@@ -1,0 +1,24 @@
+# Declared expectations from the teams that consume this example API.
+# Logs show traffic; this manifest shows which fields each service relies on.
+consumers:
+  - name: mobile-app
+    operations:
+      - method: GET
+        path: /books/{book_id}
+        reads: [id, title, price, subtitle, status, warehouse_code]
+        headers: [X-Rate-Limit]
+      - method: GET
+        path: /legacy/reports
+        reads: []
+  - name: catalog-sync
+    operations:
+      - method: GET
+        path: /books
+        parameters: [limit, legacy_filter]
+        reads: [id, title, price]
+  - name: checkout-web
+    operations:
+      - method: POST
+        path: /orders
+        sends: [book_id, quantity, coupon, note]
+        reads: [id, total, state]

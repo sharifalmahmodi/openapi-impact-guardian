@@ -1,0 +1,14 @@
+# Example release policy. A waiver needs an owner, a reason and an expiry.
+fail_on: breaking
+fail_on_used_breaking: true
+waivers:
+  - rule: path-removed
+    path: /legacy/*
+    owner: platform-team
+    reason: Legacy reports announced for removal two quarters ago; 2 clients remain and were notified.
+    expires: 2027-03-31
+  - rule: response-header-removed
+    path: /books/*
+    owner: api-team
+    reason: Superseded by standard RateLimit headers.
+    expires: 2026-01-31

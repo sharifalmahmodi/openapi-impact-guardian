@@ -1,0 +1,4 @@
+{"method": "GET", "path": "/books/bk_123", "status": 200, "body": {"id": "bk_123", "title": "Dune", "price": 12.5, "subtitle": null, "status": "preorder"}}
+{"method": "GET", "path": "/books/bk_124", "status": 200, "body": {"id": "bk_124", "title": "Emma"}}
+{"method": "POST", "path": "/orders", "status": 201, "body": {"id": "o1", "total": 25.0, "state": "refunded"}}
+{"method": "GET", "path": "/legacy/reports", "status": 200, "body": {}}
