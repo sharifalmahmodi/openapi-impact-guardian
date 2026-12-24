@@ -122,13 +122,14 @@ unwaived breaking findings.
 
 ## What the semantic diff understands
 
-The catalog contains **84 stable rules**, each with one severity, a rationale,
+The catalog contains **85 stable rules**, each with one severity, a rationale,
 and a consumer action. Run `openapi-impact-guardian rules` or
 `openapi-impact-guardian explain response-nullable-added`.
 
 Coverage includes:
 
 - paths, operations, deprecation/sunset signals, `operationId`, servers;
+- path-template variable renames matched by normalized template (below);
 - security schemes, OR-of-AND security requirements, and OAuth scopes;
 - path/query/header/cookie parameters, moves, and requiredness;
 - request bodies, media types, response statuses, headers, and media types;
@@ -162,6 +163,33 @@ At large scale, schema comparison is memoized by `($ref, $ref, direction)`
 and returns relative findings, so a component reused by hundreds of
 operations is analysed once and instantiated at each affected location.
 Recursive schemas terminate through an in-progress pair set.
+
+### 1.1.0: path-template renames are not removals
+
+OpenAPI treats `/pets/{petId}` and `/pets/{name}` as the same templated
+path: the wire contract is unchanged and only generated-SDK parameter
+names move. Before 1.1.0 the differ matched path strings exactly, so a
+rename was reported as a breaking `path-removed` plus `path-added` — and
+operations under the renamed path were never diffed at all, hiding real
+changes inside it.
+
+Measured on the pinned GitHub REST description above (853 paths, 779
+templated) with every template variable renamed in a copy
+(`scripts/path_template_benchmark.py`, numbers in
+`docs/path-template.json`): before, **779 false breaking removals** and a
+seeded inner response-status removal was missed; after, **775 risky
+`path-template-renamed`** findings, operations diffed across each pair
+with path parameters matched by template position, and only **4**
+removals remain — two real templates (`/orgs/{}/attestations/{}` and
+`/users/{}/attestations/{}`) each name two distinct paths in that spec,
+so ambiguous groups stay removed/added rather than guessed. The
+old-to-new headline counts above are unchanged: that pair contains no
+template renames.
+
+![Path-template rename benchmark output](docs/screenshots/04-path-template-rename.png)
+
+*Rendering of the real benchmark output above (agent-rendered image,
+numbers from the run).*
 
 ## Traffic blast radius without storing traffic secrets
 
@@ -310,7 +338,7 @@ paths.
 ```text
 src/openapi_impact_guardian/
   loader.py     JSON/YAML loading, local $ref resolution, cycle errors
-  rules.py      84-rule catalog and request/response severity matrix
+  rules.py      85-rule catalog and request/response severity matrix
   diff.py       memoized semantic diff engine
   usage.py      log parsers, template matching, privacy-safe aggregation
   consumers.py  declared field/parameter/header/operation evidence
@@ -330,7 +358,7 @@ executed or fetched.
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
-**103 offline tests** cover both schema directions, structural and security
+**110 offline tests** cover both schema directions, structural and security
 semantics, refs/cycles/recursion, `allOf`, malformed documents, all usage
 formats and privacy properties, blast-radius components, consumer evidence,
 waiver expiry, payload validation, report formats, HTML escaping, CLI output,
@@ -370,6 +398,8 @@ named projects or any tool above.
 - `oneOf`/`anyOf` changes are flagged for review rather than proved
   compatible. Discriminator-specific reasoning is not implemented.
 - External `$ref`s must be bundled before auditing.
+- Ambiguous path templates (two paths differing only in variable names)
+  are not rename-matched; they report removed/added for human review.
 - Callbacks, webhooks, encoding objects, examples, and header-schema changes
   are not yet diffed. Parameter `content` schemas are also outside the
   current catalog.
