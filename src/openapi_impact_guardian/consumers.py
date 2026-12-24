@@ -55,7 +55,8 @@ class ConsumerOperation:
 # newly required request field matters precisely because existing callers
 # omit it.
 _OPERATION_WIDE = {
-    "path-removed", "operation-removed", "operation-deprecated",
+    "path-removed", "path-template-renamed", "operation-removed",
+    "operation-deprecated",
     "operation-id-changed", "security-requirement-added",
     "security-requirement-removed", "security-scope-added",
     "parameter-added-required", "parameter-became-required",
@@ -154,8 +155,16 @@ def _changed_field(finding: Finding) -> Optional[str]:
     return None
 
 
+def _same_wire_path(a: str, b: str) -> bool:
+    # /pets/{petId} and /pets/{name} are the same templated path; a
+    # manifest written against the old variable name still declares the
+    # operation a renamed-path finding is about.
+    return a == b or (re.sub(r"\{[^}/]+\}", "{}", a)
+                      == re.sub(r"\{[^}/]+\}", "{}", b))
+
+
 def _evidence(finding: Finding, operation: ConsumerOperation) -> Optional[dict[str, Any]]:
-    if finding.path != operation.path:
+    if not finding.path or not _same_wire_path(finding.path, operation.path):
         return None
     if finding.method and finding.method != operation.method:
         return None

@@ -38,6 +38,13 @@ _STRUCTURAL = [
     _r("path-removed", BREAKING, "Path removed",
        "Every operation under the path stops existing; callers get 404.",
        "Stop calling this path or move to its replacement before upgrading."),
+    _r("path-template-renamed", RISKY, "Path template variable renamed",
+       "The templated path is wire-identical (OpenAPI treats "
+       "/pets/{petId} and /pets/{name} as the same path), so existing "
+       "callers keep working; generated SDKs rename the parameter, which "
+       "is a source-level break for typed clients.",
+       "Regenerate SDKs and update named-argument call sites; URLs and "
+       "positional callers need no change."),
     _r("path-added", SAFE, "Path added",
        "New surface cannot break existing callers.",
        "No action required."),

@@ -19,6 +19,7 @@ README diffs two ~12-15 MB GitHub REST descriptions):
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Optional
 
 from .loader import Document
@@ -30,6 +31,16 @@ _LOWER_BOUNDS = ("minimum", "minLength", "minItems", "minProperties")
 _UPPER_BOUNDS = ("maximum", "maxLength", "maxItems", "maxProperties")
 
 Relative = tuple  # (rule_id, location_suffix, message, detail)
+
+_TEMPLATE_VAR = re.compile(r"\{([^}/]+)\}")
+
+
+def _template_vars(path: str) -> list[str]:
+    return _TEMPLATE_VAR.findall(path)
+
+
+def _normalized_template(path: str) -> str:
+    return _TEMPLATE_VAR.sub("{}", path)
 
 
 class Differ:
@@ -100,33 +111,72 @@ class Differ:
     def _paths(self) -> None:
         old_ops, new_ops = self.old.operations(), self.new.operations()
         old_paths, new_paths = set(self.old.paths), set(self.new.paths)
-        for path in sorted(old_paths - new_paths):
+        removed, added = old_paths - new_paths, new_paths - old_paths
+        # A renamed template variable (/pets/{petId} -> /pets/{name}) is
+        # the same wire path, not a removal plus an addition. Match such
+        # pairs by normalized template, but only when unambiguous: if two
+        # removed (or added) paths share one template, guessing which
+        # pairs with which could hide a real removal, so those stay
+        # reported as removed/added.
+        def by_template(paths):
+            groups: dict[str, list[str]] = {}
+            for path in paths:
+                groups.setdefault(_normalized_template(path), []).append(path)
+            return groups
+        removed_groups, added_groups = by_template(removed), by_template(added)
+        renamed: list[tuple[str, str]] = []
+        for template in sorted(set(removed_groups) & set(added_groups)):
+            if "{}" not in template:
+                continue
+            olds, news = removed_groups[template], added_groups[template]
+            if len(olds) == 1 and len(news) == 1:
+                renamed.append((olds[0], news[0]))
+        for old_path, new_path in renamed:
+            removed.discard(old_path)
+            added.discard(new_path)
+            pairs = list(zip(_template_vars(old_path),
+                             _template_vars(new_path)))
+            changes = ", ".join(f"{{{o}}} -> {{{n}}}" for o, n in pairs if o != n)
+            self.add("path-template-renamed", new_path,
+                     f"Path template variable(s) renamed: {changes} "
+                     f"(was {old_path}); wire path unchanged",
+                     path=new_path,
+                     detail={"old_path": old_path, "new_path": new_path,
+                             "renames": [[o, n] for o, n in pairs if o != n]})
+            self._path_operations(old_path, new_path, old_ops, new_ops,
+                                  dict(pairs))
+        for path in sorted(removed):
             methods = sorted(m for (p, m) in old_ops if p == path)
             self.add("path-removed", path,
                      f"Path removed with {len(methods)} operation(s): "
                      f"{', '.join(m.upper() for m in methods)}",
                      path=path, detail={"methods": methods})
-        for path in sorted(new_paths - old_paths):
+        for path in sorted(added):
             methods = sorted(m for (p, m) in new_ops if p == path)
             self.add("path-added", path,
                      f"Path added with {len(methods)} operation(s): "
                      f"{', '.join(m.upper() for m in methods)}",
                      path=path, detail={"methods": methods})
         for path in sorted(old_paths & new_paths):
-            old_methods = {m for (p, m) in old_ops if p == path}
-            new_methods = {m for (p, m) in new_ops if p == path}
-            for method in sorted(old_methods - new_methods):
-                self.add("operation-removed", f"{method.upper()} {path}",
-                         "Operation was removed", path=path, method=method)
-            for method in sorted(new_methods - old_methods):
-                self.add("operation-added", f"{method.upper()} {path}",
-                         "Operation was added", path=path, method=method)
-            for method in sorted(old_methods & new_methods):
-                self._operation(path, method,
-                                old_ops[(path, method)], new_ops[(path, method)])
+            self._path_operations(path, path, old_ops, new_ops, {})
 
-    def _operation(self, path: str, method: str,
-                   old: dict, new: dict) -> None:
+    def _path_operations(self, old_path, new_path, old_ops, new_ops,
+                         param_renames) -> None:
+        old_methods = {m for (p, m) in old_ops if p == old_path}
+        new_methods = {m for (p, m) in new_ops if p == new_path}
+        for method in sorted(old_methods - new_methods):
+            self.add("operation-removed", f"{method.upper()} {new_path}",
+                     "Operation was removed", path=new_path, method=method)
+        for method in sorted(new_methods - old_methods):
+            self.add("operation-added", f"{method.upper()} {new_path}",
+                     "Operation was added", path=new_path, method=method)
+        for method in sorted(old_methods & new_methods):
+            self._operation(old_path, new_path, method,
+                            old_ops[(old_path, method)],
+                            new_ops[(new_path, method)], param_renames)
+
+    def _operation(self, old_path: str, path: str, method: str,
+                   old: dict, new: dict, param_renames=None) -> None:
         where = f"{method.upper()} {path}"
         if new.get("deprecated") and not old.get("deprecated"):
             sunset = new.get("x-sunset") or new.get("x-sunset-date")
@@ -148,7 +198,8 @@ class Differ:
             self.add("docs-changed", where, "Summary or description changed",
                      path=path, method=method)
         self._security_requirements(path, method, old, new)
-        self._parameters(path, method, old, new)
+        self._parameters(old_path, path, method, old, new,
+                         param_renames or {})
         self._request_body(path, method, old, new)
         self._responses(path, method, old, new)
 
@@ -200,15 +251,24 @@ class Differ:
                          f"Scope(s) {', '.join(sorted(removed))} no longer "
                          f"required for {scheme!r}", path=path, method=method)
 
-    def _parameters(self, path, method, old_op, new_op) -> None:
-        def collect(doc: Document, op: dict) -> dict[tuple[str, str], dict]:
+    def _parameters(self, old_path, path, method, old_op, new_op,
+                    param_renames=None) -> None:
+        def collect(doc: Document, op: dict,
+                    doc_path: str) -> dict[tuple[str, str], dict]:
             result: dict[tuple[str, str], dict] = {}
-            for raw in list(doc.path_parameters(path)) + list(op.get("parameters") or []):
+            for raw in list(doc.path_parameters(doc_path)) + list(op.get("parameters") or []):
                 param = doc.deref(raw)
                 if isinstance(param, dict) and param.get("name"):
                     result[(str(param["name"]), str(param.get("in", "query")))] = param
             return result
-        old, new = collect(self.old, old_op), collect(self.new, new_op)
+        old = collect(self.old, old_op, old_path)
+        # Path parameters matched by template position across a rename:
+        # rekey the old side so the pair is diffed (schema changes still
+        # reported) instead of reported as removed + added.
+        for old_name, new_name in (param_renames or {}).items():
+            if old_name != new_name and (old_name, "path") in old:
+                old[(new_name, "path")] = old.pop((old_name, "path"))
+        new = collect(self.new, new_op, path)
         where = f"{method.upper()} {path}"
         removed, added = set(old) - set(new), set(new) - set(old)
         # Same name, different location is one move, not a remove + add.

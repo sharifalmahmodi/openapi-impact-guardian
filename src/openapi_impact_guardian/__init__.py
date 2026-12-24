@@ -5,4 +5,4 @@ real usage (blast radius), time-bounded waivers, migration guides and CI
 outputs. Offline, no account, no telemetry.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
