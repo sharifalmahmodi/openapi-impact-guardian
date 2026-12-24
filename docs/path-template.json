@@ -1,0 +1,25 @@
+{
+  "benchmark": "scripts/path_template_benchmark.py on the pinned GitHub REST new spec (fetch via scripts/fetch_real_specs.py; spec not vendored)",
+  "transformation": "every template variable renamed with _renamed suffix, parameter declarations renamed to match; wire contract unchanged",
+  "paths": 853,
+  "templated_paths": 779,
+  "before_1_1_0": {
+    "path-removed_breaking": 779,
+    "path-added": 779,
+    "note": "operations under renamed paths were never diffed; a seeded inner response-status removal was missed"
+  },
+  "after_1_1_0": {
+    "path-template-renamed_risky": 775,
+    "path-removed_breaking": 4,
+    "path-added": 4,
+    "ambiguous_declared": "/orgs/{}/attestations/{} and /users/{}/attestations/{} each name two distinct paths in the real spec (attestation_id vs subject_digest); ambiguous template groups stay removed/added rather than guessed"
+  },
+  "headline_old_to_new_unchanged": {
+    "findings": 1961,
+    "breaking": 211,
+    "risky": 252,
+    "safe": 1416,
+    "info": 82,
+    "template_renames_in_pair": 0
+  }
+}
