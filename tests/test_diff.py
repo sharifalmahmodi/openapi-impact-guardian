@@ -373,3 +373,45 @@ class LoaderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PathTemplateRenameTests(unittest.TestCase):
+    def _op(self, param_name, param_schema=None, status="200"):
+        return {"parameters": [{"name": param_name, "in": "path",
+                                "required": True,
+                                "schema": param_schema or {"type": "integer"}}],
+                "responses": {status: {"description": "ok"}}}
+
+    def test_rename_is_risky_not_removed_added(self):
+        old = spec({"/pets/{petId}": {"get": self._op("petId")}})
+        new = spec({"/pets/{name}": {"get": self._op("name")}})
+        findings = diff_documents(old, new)
+        self.assertEqual([f.rule for f in findings], ["path-template-renamed"])
+        self.assertEqual(findings[0].severity, "risky")
+        self.assertEqual(findings[0].detail["renames"], [["petId", "name"]])
+
+    def test_inner_changes_still_diffed_across_rename(self):
+        old = spec({"/pets/{petId}": {"get": self._op("petId")}})
+        new = spec({"/pets/{name}": {"get": self._op(
+            "name", {"type": "string"}, status="201")}})
+        found = rules_of(diff_documents(old, new))
+        self.assertIn("path-template-renamed", found)
+        self.assertIn("response-status-removed", found)
+        self.assertIn("request-type-changed", found)
+        self.assertNotIn("parameter-removed", found)
+        self.assertNotIn("parameter-added-required", found)
+
+    def test_ambiguous_template_keeps_removed_added(self):
+        old = spec({"/a/{x}": {"get": self._op("x")},
+                    "/a/{y}": {"get": self._op("y")}})
+        new = spec({"/a/{z}": {"get": self._op("z")}})
+        found = rules_of(diff_documents(old, new))
+        self.assertIn("path-removed", found)
+        self.assertIn("path-added", found)
+        self.assertNotIn("path-template-renamed", found)
+
+    def test_static_segment_change_is_not_a_rename(self):
+        old = spec({"/pets/{petId}": {"get": self._op("petId")}})
+        new = spec({"/animals/{petId}": {"get": self._op("petId")}})
+        found = rules_of(diff_documents(old, new))
+        self.assertEqual(found, {"path-removed", "path-added"})
