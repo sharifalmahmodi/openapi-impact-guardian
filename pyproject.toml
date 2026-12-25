@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openapi-impact-guardian"
-version = "1.1.0"
+version = "1.2.0"
 description = "Consumer-impact-aware OpenAPI contract governance: semantic diff, real-traffic blast radius, time-bounded waivers, migration guides and CI gates"
 readme = "README.md"
 requires-python = ">=3.10"

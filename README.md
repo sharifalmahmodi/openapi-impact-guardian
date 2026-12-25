@@ -122,7 +122,7 @@ unwaived breaking findings.
 
 ## What the semantic diff understands
 
-The catalog contains **85 stable rules**, each with one severity, a rationale,
+The catalog contains **101 stable rules**, each with one severity, a rationale,
 and a consumer action. Run `openapi-impact-guardian rules` or
 `openapi-impact-guardian explain response-nullable-added`.
 
@@ -187,6 +187,33 @@ old-to-new headline counts above are unchanged: that pair contains no
 template renames.
 
 ![Path-template rename benchmark output](docs/screenshots/04-path-template-rename.png)
+
+*Rendering of the real benchmark output above (agent-rendered image,
+numbers from the run).*
+
+### 1.2.0: outbound contracts (webhooks, callbacks, header schemas)
+
+The differ used to walk only `paths`: top-level `webhooks` (3.1),
+`x-webhooks` (3.0), operation `callbacks`, and response-header schemas were
+never compared, and a webhook-only 3.1 document was rejected for having no
+`paths`. Payloads are produced by the provider and read by the consumer, so
+they now diff in the response direction — a removed payload property is
+breaking, exactly like a removed response property — and outbound
+parameters (event, delivery, and signature headers) get their own rules.
+
+Measured on the GitHub REST description fetched 2026-12-26
+(`scripts/outbound_benchmark.py`, numbers in `docs/outbound.json`): the
+spec carries **278 `x-webhook` operations** that were invisible before.
+Three seeded breaking edits — removing the
+`branch-protection-configuration-disabled` webhook, removing the `action`
+payload property from `branch-protection-configuration-enabled`, and
+changing the `Link` response-header schema type on
+`GET /agents/automations` — produced **0 findings on 1.1.0** (measured
+before the fix) and **3 breaking findings on 1.2.0**, each at its exact
+location. Identical documents still produce 0 findings. The rule catalog
+grows 85 -> 101.
+
+![Outbound-contract benchmark output](docs/screenshots/05-outbound-contracts.png)
 
 *Rendering of the real benchmark output above (agent-rendered image,
 numbers from the run).*
@@ -338,7 +365,7 @@ paths.
 ```text
 src/openapi_impact_guardian/
   loader.py     JSON/YAML loading, local $ref resolution, cycle errors
-  rules.py      85-rule catalog and request/response severity matrix
+  rules.py      101-rule catalog and request/response severity matrix
   diff.py       memoized semantic diff engine
   usage.py      log parsers, template matching, privacy-safe aggregation
   consumers.py  declared field/parameter/header/operation evidence
@@ -400,9 +427,9 @@ named projects or any tool above.
 - External `$ref`s must be bundled before auditing.
 - Ambiguous path templates (two paths differing only in variable names)
   are not rename-matched; they report removed/added for human review.
-- Callbacks, webhooks, encoding objects, examples, and header-schema changes
-  are not yet diffed. Parameter `content` schemas are also outside the
-  current catalog.
+- Encoding objects and examples are not yet diffed. Parameter `content`
+  schemas are also outside the current catalog. Webhook/callback security
+  requirements are not compared.
 - Regex subset relations are not guessed: a changed pattern is risky and
   requires review.
 - The payload validator is a scoped schema subset, not full JSON Schema.
@@ -415,7 +442,7 @@ named projects or any tool above.
 - Compare against oasdiff on a labelled corpus and publish precision/recall
   and known misses.
 - Import Pact consumer contracts as another declared-evidence source.
-- Diff callbacks, webhooks, discriminators, encodings, and header schemas.
+- Diff discriminators and encodings.
 - Add ALB, Kong, Envoy, and cloud gateway log presets.
 - Track deprecation drain across several dated usage windows.
 - Publish signed releases and a PyPI package after the corpus evaluation.
