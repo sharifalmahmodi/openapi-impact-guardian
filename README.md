@@ -385,7 +385,7 @@ executed or fetched.
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
-**110 offline tests** cover both schema directions, structural and security
+**116 offline tests** cover both schema directions, structural and security
 semantics, refs/cycles/recursion, `allOf`, malformed documents, all usage
 formats and privacy properties, blast-radius components, consumer evidence,
 waiver expiry, payload validation, report formats, HTML escaping, CLI output,
