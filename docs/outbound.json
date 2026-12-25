@@ -1,0 +1,41 @@
+{
+  "webhooks_in_spec": 278,
+  "edits": {
+    "webhook_removed": "branch-protection-configuration-disabled",
+    "payload_property_removed": [
+      "branch-protection-configuration-enabled",
+      "action"
+    ],
+    "header_schema_type_changed": [
+      "/agents/automations",
+      "get",
+      "200",
+      "Link"
+    ]
+  },
+  "findings": [
+    {
+      "severity": "breaking",
+      "rule": "response-type-changed",
+      "location": "GET /agents/automations -> 200 header Link"
+    },
+    {
+      "severity": "breaking",
+      "rule": "response-property-removed",
+      "location": "webhook branch-protection-configuration-enabled POST payload.action"
+    },
+    {
+      "severity": "breaking",
+      "rule": "webhook-removed",
+      "location": "webhooks.branch-protection-configuration-disabled"
+    }
+  ],
+  "spec": "GitHub REST API description (api.github.com.json, fetched 2026-12-26)",
+  "legacy_1_1_0": {
+    "findings_for_same_edits": 0,
+    "webhook_only_document": "rejected: no paths object",
+    "note": "measured live on unmodified 1.1.0 before the fix"
+  },
+  "identical_document_findings": 0,
+  "rule_catalog": "85 -> 101"
+}
