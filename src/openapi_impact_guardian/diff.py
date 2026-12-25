@@ -64,6 +64,7 @@ class Differ:
         self._servers()
         self._security_schemes()
         self._paths()
+        self._webhooks()
         seen: set[tuple] = set()
         unique: list[Finding] = []
         for finding in self.findings:
@@ -202,6 +203,148 @@ class Differ:
                          param_renames or {})
         self._request_body(path, method, old, new)
         self._responses(path, method, old, new)
+        self._callbacks(path, method, old, new)
+
+
+    # -- outbound contracts: webhooks and callbacks ------------------------ #
+    # The provider produces these and the consumer reads them, so payload
+    # schemas diff in the *response* direction: a removed payload property
+    # breaks receivers exactly like a removed response property.
+    def _webhooks(self) -> None:
+        old, new = self.old.webhooks(), self.new.webhooks()
+        for name in sorted(set(old) - set(new)):
+            self.add("webhook-removed", f"webhooks.{name}",
+                     f"Webhook {name!r} was removed", path=f"webhooks.{name}")
+        for name in sorted(set(new) - set(old)):
+            self.add("webhook-added", f"webhooks.{name}",
+                     f"Webhook {name!r} was added", path=f"webhooks.{name}")
+        for name in sorted(set(old) & set(new)):
+            self._outbound_item(f"webhook {name}", "webhook",
+                                self.old.deref(old[name]),
+                                self.new.deref(new[name]))
+
+    def _callbacks(self, path, method, old_op, new_op) -> None:
+        old = old_op.get("callbacks") or {}
+        new = new_op.get("callbacks") or {}
+        where = f"{method.upper()} {path}"
+        for name in sorted(set(old) - set(new)):
+            self.add("callback-removed", where,
+                     f"Callback {name!r} was removed",
+                     path=path, method=method)
+        for name in sorted(set(new) - set(old)):
+            self.add("callback-added", where,
+                     f"Callback {name!r} was added",
+                     path=path, method=method)
+        for name in sorted(set(old) & set(new)):
+            old_expr = self.old.deref(old[name]) or {}
+            new_expr = self.new.deref(new[name]) or {}
+            if not isinstance(old_expr, dict) or not isinstance(new_expr, dict):
+                continue
+            for expr in sorted(set(old_expr) - set(new_expr)):
+                self.add("callback-operation-removed", where,
+                         f"Callback {name!r} target {expr!r} was removed",
+                         path=path, method=method)
+            for expr in sorted(set(new_expr) - set(old_expr)):
+                self.add("callback-operation-added", where,
+                         f"Callback {name!r} target {expr!r} was added",
+                         path=path, method=method)
+            for expr in sorted(set(old_expr) & set(new_expr)):
+                self._outbound_item(f"{where} callback {name}",
+                                    "callback",
+                                    self.old.deref(old_expr[expr]),
+                                    self.new.deref(new_expr[expr]),
+                                    path=path, method=method)
+
+    def _outbound_item(self, label, kind, old_item, new_item,
+                       path=None, method=None) -> None:
+        if not isinstance(old_item, dict) or not isinstance(new_item, dict):
+            return
+        from .loader import HTTP_METHODS
+        old_methods = {m for m in HTTP_METHODS
+                       if isinstance(old_item.get(m), dict)}
+        new_methods = {m for m in HTTP_METHODS
+                       if isinstance(new_item.get(m), dict)}
+        for m in sorted(old_methods - new_methods):
+            self.add(f"{kind}-operation-removed", label,
+                     f"{m.upper()} delivery was removed",
+                     path=path or label, method=method or m)
+        for m in sorted(new_methods - old_methods):
+            self.add(f"{kind}-operation-added", label,
+                     f"{m.upper()} delivery was added",
+                     path=path or label, method=method or m)
+        for m in sorted(old_methods & new_methods):
+            self._outbound_operation(label, m, old_item, new_item,
+                                     old_item[m], new_item[m],
+                                     path=path, method=method)
+
+    def _outbound_operation(self, label, delivery, old_item, new_item,
+                            old, new, path=None, method=None) -> None:
+        where = f"{label} {delivery.upper()}"
+        loc_path, loc_method = path or label, method or delivery
+        if new.get("deprecated") and not old.get("deprecated"):
+            self.add("operation-deprecated", where,
+                     "Outbound operation was deprecated",
+                     path=loc_path, method=loc_method)
+        if old.get("operationId") and new.get("operationId") \
+                and old["operationId"] != new["operationId"]:
+            self.add("operation-id-changed", where,
+                     f"operationId changed from {old['operationId']!r} "
+                     f"to {new['operationId']!r}",
+                     path=loc_path, method=loc_method)
+        # parameters the provider sends (event/delivery/signature headers)
+        def collect(doc, item, op):
+            result = {}
+            for raw in list(item.get("parameters") or []) + list(op.get("parameters") or []):
+                param = doc.deref(raw)
+                if isinstance(param, dict) and param.get("name"):
+                    result[(str(param["name"]),
+                            str(param.get("in", "query")))] = param
+            return result
+        old_params = collect(self.old, old_item, old)
+        new_params = collect(self.new, new_item, new)
+        for name, location in sorted(set(old_params) - set(new_params)):
+            self.add("outbound-parameter-removed", f"{where} ?{name}",
+                     f"{location} parameter {name!r} is no longer sent",
+                     path=loc_path, method=loc_method)
+        for name, location in sorted(set(new_params) - set(old_params)):
+            self.add("outbound-parameter-added", f"{where} ?{name}",
+                     f"{location} parameter {name!r} is now sent",
+                     path=loc_path, method=loc_method)
+        for key in sorted(set(old_params) & set(new_params)):
+            name = key[0]
+            before, after = old_params[key], new_params[key]
+            if bool(before.get("required")) and not bool(after.get("required")):
+                self.add("outbound-parameter-became-optional",
+                         f"{where} ?{name}",
+                         f"Parameter {name!r} became optional",
+                         path=loc_path, method=loc_method)
+            elif bool(after.get("required")) and not bool(before.get("required")):
+                self.add("outbound-parameter-became-required",
+                         f"{where} ?{name}",
+                         f"Parameter {name!r} became required",
+                         path=loc_path, method=loc_method)
+            if "schema" in before or "schema" in after:
+                self._emit_schema(before.get("schema") or {},
+                                  after.get("schema") or {}, "response",
+                                  f"{where} ?{name}", loc_path, loc_method)
+        # payload: provider -> consumer, so response direction
+        old_body = self.old.deref(old["requestBody"]) if "requestBody" in old else None
+        new_body = self.new.deref(new["requestBody"]) if "requestBody" in new else None
+        if old_body is not None and new_body is None:
+            self.add("outbound-payload-removed", where,
+                     "Payload body is no longer sent",
+                     path=loc_path, method=loc_method)
+        elif old_body is None and new_body is not None:
+            self.add("outbound-payload-added", where,
+                     "Payload body is now sent",
+                     path=loc_path, method=loc_method)
+        elif old_body is not None and new_body is not None:
+            self._content(old_body.get("content") or {},
+                          new_body.get("content") or {},
+                          "response", f"{where} payload",
+                          loc_path, loc_method)
+        # what the receiver must answer
+        self._responses(loc_path, loc_method, old, new)
 
     def _security_requirements(self, path, method, old_op, new_op) -> None:
         def effective(doc: Document, op: dict) -> list[dict[str, list]]:
@@ -355,6 +498,26 @@ class Differ:
                 self.add("response-header-added", f"{where} -> {status}",
                          f"Response header {header!r} was added",
                          path=path, method=method)
+            for header in sorted(old_headers & new_headers):
+                h_old = self.old.deref((before.get("headers") or {})[header]) or {}
+                h_new = self.new.deref((after.get("headers") or {})[header]) or {}
+                if not isinstance(h_old, dict) or not isinstance(h_new, dict):
+                    continue
+                if bool(h_old.get("required")) and not bool(h_new.get("required")):
+                    self.add("response-header-became-optional",
+                             f"{where} -> {status}",
+                             f"Response header {header!r} became optional",
+                             path=path, method=method)
+                elif bool(h_new.get("required")) and not bool(h_old.get("required")):
+                    self.add("response-header-became-required",
+                             f"{where} -> {status}",
+                             f"Response header {header!r} became required",
+                             path=path, method=method)
+                if "schema" in h_old or "schema" in h_new:
+                    self._emit_schema(h_old.get("schema") or {},
+                                      h_new.get("schema") or {}, "response",
+                                      f"{where} -> {status} header {header}",
+                                      path, method)
             self._content(before.get("content") or {}, after.get("content") or {},
                           "response", f"{where} -> {status}", path, method)
 

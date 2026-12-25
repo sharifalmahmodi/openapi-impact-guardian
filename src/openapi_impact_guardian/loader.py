@@ -57,6 +57,16 @@ class Document:
                     result[(path, method)] = operation
         return result
 
+    def webhooks(self) -> dict[str, Any]:
+        """Named outbound path items: 3.1 ``webhooks`` plus the 3.0
+        ``x-webhooks`` extension (GitHub REST style); 3.1 wins on clash."""
+        result: dict[str, Any] = {}
+        for key in ("x-webhooks", "webhooks"):
+            value = self.data.get(key)
+            if isinstance(value, dict):
+                result.update(value)
+        return result
+
     def path_parameters(self, path: str) -> list[dict[str, Any]]:
         item = self.paths.get(path)
         if not isinstance(item, dict):
@@ -74,6 +84,7 @@ class Document:
             "parameters": len(components.get("parameters") or {}),
             "responses": len(components.get("responses") or {}),
             "security_schemes": len(components.get("securitySchemes") or {}),
+            "webhooks": len(self.webhooks()),
         }
 
     # -- $ref resolution ---------------------------------------------------- #
@@ -157,8 +168,11 @@ def parse_document(text: str, source: str = "<memory>", suffix: str = "") -> Doc
             f"{source}: expected OpenAPI 3.0/3.1, found "
             f"{version or data.get('swagger') or 'no version field'!r}; "
             "convert Swagger 2.0 documents first")
-    if not isinstance(data.get("paths"), dict):
-        raise SpecError(f"{source}: document has no paths object")
+    if not isinstance(data.get("paths"), dict) and not (
+            isinstance(data.get("webhooks"), dict)
+            or isinstance(data.get("x-webhooks"), dict)):
+        raise SpecError(
+            f"{source}: document has no paths or webhooks object")
     return Document(data, source)
 
 
