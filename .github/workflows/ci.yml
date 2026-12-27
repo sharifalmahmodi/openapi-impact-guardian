@@ -22,3 +22,19 @@ jobs:
         run: |
           PYTHONPATH=src python -m openapi_impact_guardian rules > /dev/null
           PYTHONPATH=src python -m openapi_impact_guardian diff examples/bookstore-v1.json examples/bookstore-v1.json
+  policy-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gate passes identical policy (shipped action)
+        uses: ./
+        with:
+          baseline-policy: examples/ci-gate/baseline-policy.yml
+          candidate-policy: examples/ci-gate/candidate-policy.yml
+      - name: Gate rejects weakened policy
+        run: |
+          if PYTHONPATH=src python -m openapi_impact_guardian gate \
+              --baseline examples/ci-gate/baseline-policy.yml \
+              --candidate examples/ci-gate/regressed-policy.yml; then
+            echo "weakened policy unexpectedly passed"; exit 1
+          fi
