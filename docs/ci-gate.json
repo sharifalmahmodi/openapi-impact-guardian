@@ -1,0 +1,12 @@
+{
+  "exit_codes": {
+    "identical": 0,
+    "regressed": 1,
+    "regressed_allowed": 0,
+    "missing_file": 2,
+    "unknown_key": 2,
+    "negative_budget": 2,
+    "waiver_no_expiry": 2
+  },
+  "note": "1 = weakening named; 2 = invalid/missing policy refused"
+}
