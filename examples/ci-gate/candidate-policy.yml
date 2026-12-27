@@ -1,0 +1,10 @@
+fail_on: breaking
+max_breaking: 0
+max_risky: 5
+fail_on_used_breaking: true
+waivers:
+  - rule: path-removed
+    path: /legacy/*
+    owner: platform-team
+    reason: Announced removal, clients notified.
+    expires: 2027-03-31
