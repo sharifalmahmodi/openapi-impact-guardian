@@ -66,6 +66,19 @@ def _parse_date(value: Any, context: str) -> date:
 def policy_from_dict(data: dict[str, Any]) -> Policy:
     if not isinstance(data, dict):
         raise PolicyError("policy must be an object")
+    unknown = sorted(set(data) - {"fail_on", "max_breaking", "max_risky",
+                                   "fail_on_used_breaking", "waivers"})
+    if unknown:
+        raise PolicyError(f"unknown policy key(s): {', '.join(unknown)}")
+    for key in ("max_breaking", "max_risky"):
+        value = data.get(key)
+        if value is not None and (isinstance(value, bool)
+                                  or not isinstance(value, int) or value < 0):
+            raise PolicyError(f"{key} must be a non-negative integer or null")
+    if not isinstance(data.get("fail_on_used_breaking", False), bool):
+        raise PolicyError("fail_on_used_breaking must be true or false")
+    if data.get("waivers") is not None and not isinstance(data["waivers"], list):
+        raise PolicyError("waivers must be a list")
     fail_on = str(data.get("fail_on", BREAKING)).lower()
     if fail_on not in SEVERITY_RANK and fail_on != "never":
         raise PolicyError(f"fail_on must be one of {sorted(SEVERITY_RANK)} or 'never'")
@@ -73,6 +86,11 @@ def policy_from_dict(data: dict[str, Any]) -> Policy:
     for index, raw in enumerate(data.get("waivers") or []):
         if not isinstance(raw, dict):
             raise PolicyError(f"waivers[{index}] must be an object")
+        unknown_w = sorted(set(raw) - {"rule", "path", "method", "owner",
+                                       "reason", "expires"})
+        if unknown_w:
+            raise PolicyError(
+                f"waivers[{index}] has unknown key(s): {', '.join(unknown_w)}")
         missing = [k for k in ("rule", "owner", "reason", "expires") if not raw.get(k)]
         if missing:
             raise PolicyError(

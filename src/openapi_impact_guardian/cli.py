@@ -16,6 +16,7 @@ from typing import Optional
 from . import __version__
 from .consumers import ConsumerError, attach_consumer_evidence, load_consumers
 from .diff import diff_documents
+from .gate import compare_policies
 from .loader import SpecError, load_document
 from .models import BREAKING, RISKY
 from .policy import Policy, PolicyError, apply_policy, load_policy
@@ -61,6 +62,13 @@ def _parser() -> argparse.ArgumentParser:
     rules.add_argument("--format", choices=("text", "json"), default="text")
     explain = sub.add_parser("explain", help="explain one rule")
     explain.add_argument("rule_id")
+    gate = sub.add_parser(
+        "gate", help="fail if a candidate policy weakens the baseline policy")
+    gate.add_argument("--baseline", required=True, help="baseline policy YAML/JSON")
+    gate.add_argument("--candidate", required=True, help="candidate policy YAML/JSON")
+    gate.add_argument("--allow-weakening", action="store_true",
+                      help="report weakening but exit 0 (explicit, reviewed)")
+    gate.add_argument("--format", choices=("text", "json"), default="text")
     verify = sub.add_parser(
         "verify", help="replay recorded samples against a contract")
     verify.add_argument("spec")
@@ -147,6 +155,25 @@ def _print_summary(report, findings, quiet: bool, written: list[str]) -> None:
 def main(argv: Optional[list[str]] = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "gate":
+            result = compare_policies(load_policy(args.baseline),
+                                      load_policy(args.candidate))
+            result["allow_weakening"] = bool(args.allow_weakening)
+            if args.format == "json":
+                print(json.dumps(result, indent=2))
+            else:
+                for item in result["weakening"]:
+                    print(f"WEAKENING  {item}")
+                for item in result["strengthening"]:
+                    print(f"STRENGTHENING  {item}")
+                if result["passed"]:
+                    print("PASS — candidate policy does not weaken the baseline")
+                elif args.allow_weakening:
+                    print("PASS (allowed) — weakening above was explicitly allowed")
+                else:
+                    print(f"FAIL — {len(result['weakening'])} policy weakening(s); "
+                          "review them or pass --allow-weakening explicitly")
+            return 0 if result["passed"] or args.allow_weakening else 1
         if args.command in ("audit", "diff"):
             return _audit(args)
         if args.command == "rules":
