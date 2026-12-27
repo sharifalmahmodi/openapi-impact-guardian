@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0 — 2026-12-27
+
+- Policy-weakening gate: `openapi-impact-guardian gate --baseline
+  --candidate [--allow-weakening] [--format text|json]` fails (exit 1)
+  naming every weakening vs the baseline policy — `fail_on` lowered,
+  breaking/risky budget raised or removed, `fail_on_used_breaking`
+  dropped, waiver added or expiry extended. Strengthening always
+  passes. Policies are now strict-validated (unknown keys, negative or
+  boolean budgets, non-boolean flags refused, exit 2). Composite action
+  gains baseline-policy/candidate-policy gate mode; CI runs it.
+  Measured before: on 1.2.0 `gate` was an invalid choice and a
+  `fail_on: never` policy flipped the bookstore audit FAIL -> PASS
+  silently. Exit-code matrix in `docs/ci-gate.json`, reproduce with
+  `scripts/ci_gate_benchmark.py`. Residual: policy-vs-policy only;
+  waiver identity is rule+path+method, so broadening any of them shows
+  as an added waiver.
+
 ## 1.2.0 — 2026-12-26
 
 - Outbound contracts are now diffed: top-level `webhooks` (3.1),

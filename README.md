@@ -325,6 +325,38 @@ to be a complete JSON Schema draft implementation.
 Exit codes are stable: `0` passed, `1` policy/sample failure, `2` invalid
 input or another audit error.
 
+### 1.3.0: the policy itself is gated
+
+A breaking change must not ship by quietly weakening the policy that would
+have caught it in the same pull request. Measured on 1.2.0: `gate` was an
+invalid choice, and replacing the example policy with `fail_on: never`
+flipped the bookstore audit from FAIL (10 unwaived breaking) to PASS,
+silently. Now:
+
+```bash
+openapi-impact-guardian gate \
+  --baseline examples/ci-gate/baseline-policy.yml \
+  --candidate examples/ci-gate/regressed-policy.yml
+# WEAKENING  fail_on weakened breaking -> never
+# WEAKENING  max_breaking budget removed (was 0)
+# ... 6 named weakenings, exit 1
+```
+
+Every weakening dimension is named (`fail_on` lowered, budgets raised or
+removed, `fail_on_used_breaking` dropped, waiver added or expiry
+extended); strengthening always passes; `--allow-weakening` is the explicit
+reviewed escape. Policies are strict-validated — unknown keys and invalid
+budgets are refused (exit 2). The composite action takes
+`baseline-policy`/`candidate-policy` for the same check in CI. Exit-code
+matrix: `docs/ci-gate.json` (`scripts/ci_gate_benchmark.py`). Residual:
+policy-vs-policy only, no audit is run; waiver identity is
+rule+path+method, so broadening any of them appears as an added waiver.
+
+![Policy-weakening gate output](docs/screenshots/06-policy-gate.png)
+
+*Rendering of the real gate output above (agent-rendered image, numbers
+from the run).*
+
 ## Install and run
 
 Requires Python 3.10–3.12.
@@ -370,9 +402,10 @@ src/openapi_impact_guardian/
   usage.py      log parsers, template matching, privacy-safe aggregation
   consumers.py  declared field/parameter/header/operation evidence
   policy.py     thresholds and time-bounded waivers
+  gate.py       baseline-vs-candidate policy-weakening gate
   validator.py  recorded payload verification
   report.py     HTML, JSON, SARIF, Markdown migration guide
-  cli.py        audit, diff, rules, explain, verify
+  cli.py        audit, diff, gate, rules, explain, verify
 ```
 
 Spec and log content is always treated as data. YAML uses `safe_load`; HTML
@@ -385,7 +418,7 @@ executed or fetched.
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
-**116 offline tests** cover both schema directions, structural and security
+**121 offline tests** cover both schema directions, structural and security
 semantics, refs/cycles/recursion, `allOf`, malformed documents, all usage
 formats and privacy properties, blast-radius components, consumer evidence,
 waiver expiry, payload validation, report formats, HTML escaping, CLI output,

@@ -7,11 +7,21 @@ branding:
   color: blue
 inputs:
   old:
-    description: Previous OpenAPI document (e.g. checked out from the base branch)
-    required: true
+    description: Previous OpenAPI document (audit mode)
+    required: false
+    default: ""
   new:
-    description: Proposed OpenAPI document
-    required: true
+    description: Proposed OpenAPI document (audit mode)
+    required: false
+    default: ""
+  baseline-policy:
+    description: Baseline policy YAML/JSON (gate mode, with candidate-policy)
+    required: false
+    default: ""
+  candidate-policy:
+    description: Candidate policy YAML/JSON (gate mode, with baseline-policy)
+    required: false
+    default: ""
   usage:
     description: Optional JSONL/CSV/HAR/access-log traffic export
     required: false
@@ -52,6 +62,12 @@ runs:
       env:
         PYTHONPATH: ${{ github.action_path }}/src
       run: |
+        if [ -n "${{ inputs.baseline-policy }}" ] || [ -n "${{ inputs.candidate-policy }}" ]; then
+          python -m openapi_impact_guardian gate \
+            --baseline "${{ inputs.baseline-policy }}" \
+            --candidate "${{ inputs.candidate-policy }}"
+          exit $?
+        fi
         args=(audit "${{ inputs.old }}" "${{ inputs.new }}"
               --html "${{ inputs.html }}" --sarif "${{ inputs.sarif }}"
               --migration "${{ inputs.migration }}"
